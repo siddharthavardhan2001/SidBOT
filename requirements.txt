@@ -1,0 +1,6 @@
+Flask
+pyttsx3
+speechrecognition
+pyaudio
+google-generativeai
+requests

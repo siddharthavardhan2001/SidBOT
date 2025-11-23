@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Voice Bot</title>
+  <style>
+    body {
+      background-color: #ffffff;
+      color: #111;
+      font-family: sans-serif;
+      text-align: center;
+      margin: 10;
+      padding: 40px 20px;
+    }
+
+   .header {
+  width: 90%;
+  padding: 15px 20px;
+  display: flex;
+  justify-content: flex-start; 
+  align-items: center;
+}
+
+.logo {
+  width: 140px;
+  height: auto;
+}
+
+
+
+   .container {
+  border: 1px solid #6607d3;
+  border-radius: 30px;
+  padding: 40px 20px;
+  width: 100%;
+  height: 350px;
+  max-width: 800px;  /* increased from 400px */
+  margin: auto;
+  background-color: #f8f8f6;
+  box-shadow: 0px 4px 20px rgba(0,0,0,0.1);
+  position: relative;
+}
+
+
+    #micButton {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      background-color: #28a745;
+      border: none;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+    }
+
+    #micButton.recording {
+      background-color: #dc3545;
+    }
+
+    #waveform {
+      font-size: 26px;
+      margin-bottom: 15px;
+      height: 32px;
+      transition: opacity 0.3s;
+    }
+
+    .wave-animate {
+      animation: pulse 1s infinite alternate;
+    }
+
+    @keyframes pulse {
+      0% { letter-spacing: 4px; opacity: 0.6; }
+      100% { letter-spacing: 8px; opacity: 1; }
+    }
+
+    #prompt {
+      margin-top: 12px;
+      font-size: 14px;
+      color: #555;
+      min-height: 30px;
+    }
+
+    #inputBox {
+      width: 100%;
+      padding: 12px;
+      margin-top: 25px;
+      border-radius: 12px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+
+    #stopButton {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  background-color: #dc3545;
+  color: white;
+  border: none;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="/static/logo.jpeg" class="logo" alt="VoiceBot Logo">
+  </div>
+
+  <div class="container">
+    <div id="waveform">⋯⋯⋯⋯⋯⋯⋯⋯</div>
+    <button id="micButton" onclick="toggleMic()"></button>
+    <div id="prompt">Click mic to speak</div>
+    <input id="inputBox" placeholder="You can type your query here" />
+    <button id="stopButton" onclick="stopResponse()">Stop Response</button>
+  </div>
+
+  <div id="instructions" class="instructions-box">
+  <h3>How to Use This Voice Bot:</h3>
+  <ul>
+    <li>🎤 Click the mic button to start speaking your query.</li>
+    <li>🔴 Press the mic again to stop recording when you're done.</li>
+    <li>⌨️ Alternatively, you can type your query in the input box.</li>
+    <li>🗣️ The bot will respond by speaking and showing the reply on screen.</li>
+    <li>🛑 Use the "Stop Response" button to cancel the bot's voice reply.</li>
+  </ul>
+</div>
+
+
+
+
+<script>
+  let isRecording = false;
+  let mediaRecorder;
+  let audioChunks = [];
+  const synth = window.speechSynthesis;
+
+  const micButton = document.getElementById("micButton");
+  const prompt = document.getElementById("prompt");
+  const waveform = document.getElementById("waveform");
+  const inputBox = document.getElementById("inputBox");
+
+  async function toggleMic() {
+    if (!isRecording) {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = event => {
+        audioChunks.push(event.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+        const formData = new FormData();
+        formData.append('file', audioBlob);
+
+        prompt.textContent = "⏳ Transcribing...";
+        const response = await fetch("/upload_audio", {
+          method: "POST",
+          body: formData
+        });
+
+        const data = await response.json();
+        const userQuery = data.transcript || "Voice input received";
+        inputBox.value = userQuery;
+        sendMessage(userQuery);
+      };
+
+      mediaRecorder.start();
+      micButton.classList.add("recording");
+      waveform.classList.add("wave-animate");
+      prompt.textContent = "🎙️ Listening... Press again to stop.";
+      isRecording = true;
+    } else {
+      mediaRecorder.stop();
+      micButton.classList.remove("recording");
+      waveform.classList.remove("wave-animate");
+      waveform.textContent = "⋯⋯⋯⋯⋯⋯⋯⋯";
+      prompt.textContent = "Processing audio...";
+      isRecording = false;
+    }
+  }
+
+  function sendMessage(message) {
+    prompt.textContent = "⏳ Generating response...";
+    fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message })
+    })
+    .then(res => res.json())
+    .then(data => {
+      const reply = data.response;
+      prompt.textContent = "🔊 Bot is speaking…";
+      speak(reply, () => {
+        prompt.textContent = "✅ Responded!";
+      });
+    });
+  }
+
+function speak(text, onend) {
+  if (synth.speaking) synth.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 0.75;  // try lowering further
+  utterance.pitch = 0.7;   // optional, default is 1
+  utterance.volume = 0.8;
+  utterance.onend = onend;
+
+  const voices = speechSynthesis.getVoices();
+  utterance.voice = voices.find(v => v.name.includes("Microsoft") || v.lang === "en-GB");
+
+  synth.speak(utterance);
+}
+
+
+
+  function stopResponse() {
+    if (synth.speaking) {
+      synth.cancel();
+      prompt.textContent = "🔇 Stopped speaking.";
+    }
+  }
+
+  inputBox.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      const msg = e.target.value.trim();
+      if (msg) {
+        sendMessage(msg);
+      }
+    }
+  });
+</script>
+
+  
+</body>
+</html>
